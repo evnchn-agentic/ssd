@@ -2,17 +2,34 @@
 
 # ssd
 
-**Firmware updates and SMART monitoring for every SSD in a multi-node homelab — four Lenovo OEM drives flashed, three methods, zero bricks, and one "encrypted" binary that turned out to be plaintext.**
+**Firmware updates and SMART monitoring for every SSD in a multi-node homelab — four Lenovo OEM drives flashed, three methods, zero bricks, and one `_ENC` binary that turned out to need no decryption.**
 
 > Built entirely through agentic coding with [Claude Code](https://claude.ai/code). The agent researched firmware versions, extracted binaries from Lenovo packages, deployed tools over SSH, and flashed drives in-place on Linux — while the human handled the one step that required hands: swapping an NVMe between chassis for the SATA flash.
 
 ---
 
+## Flashing your own drive
+
+Find your exact model with `sudo nvme id-ctrl /dev/nvme0n1 | grep -E "^mn |^fr "` (NVMe) or `sudo smartctl -i /dev/sda` (SATA).
+
+| Exact model | Firmware in the package | Package | Runs on |
+|---|---|---|---|
+| INTEL SSDPEKKF256G8L, SSDPEKKF512G8L, SSDPEKKF010T8L | L15P | [isful03.zip](https://download.lenovo.com/pccbbs/mobiles/isful03.zip) ([notes](https://download.lenovo.com/pccbbs/mobiles/isful03.txt)) | Linux, [section 2](#2-intel-pro-7600p--linux-native-flashing-180-178) |
+| SAMSUNG MZVLB256HAHQ-000L7 | 1L2QEXD7 | [fwnva70.exe](https://download.lenovo.com/pccbbs/mobiles/fwnva70.exe) ([notes](https://download.lenovo.com/pccbbs/mobiles/fwnva70.txt)) | Windows, or Linux with `nvme-cli`, [section 3](#3-samsung-pm981--the-encrypted-firmware-172) |
+| INTEL SSDSC2KF240H6L | LSFL44P | [fwsa14w.zip](https://download.lenovo.com/pccbbs/mobiles/fwsa14w.zip) ([notes](https://download.lenovo.com/pccbbs/mobiles/fwsa14w.txt)) | Windows 10 (64-bit) only, [section 4](#4-intel-pro-5400s--windows-required-creative-bootstrapping-156) |
+
+- **Back up the drive first.** Lenovo warns that losing power during the update can damage it.
+- **Match the whole model number.** MZVLB256H**B**HQ-000L7 is a different drive with different firmware (5M2QEXH7).
+- **On Windows, run only `fwwinsd.exe`.** Lenovo warns that the other programs in the package could ruin the drive.
+- **Shut down and power on again afterwards**, even if the new version already shows. Lenovo's notes for all three packages say the drive will not work properly until you do.
+
+Lenovo supports the PM981 package on Windows only; the `nvme-cli` route is what worked on the one drive here. Versions and links checked against Lenovo's release notes on 31 December 2026. The flashing itself was done once, in March and April 2026, on the four drives below.
+
 ## The Problem
 
 A homelab-wide SMART scan revealed that several nodes were running Lenovo OEM SSDs with outdated firmware. One drive (.156's Intel Pro 5400s) had 252 reallocated sectors, 92 uncorrectable errors, and 12 CRC errors on only 2,226 power-on hours — a pattern consistent with previous-owner PSU abuse. Firmware updates wouldn't fix physical NAND damage, but they could improve block management and address known bugs.
 
-The complication: Lenovo OEM drives use proprietary firmware tracks (L-prefix for Intel, leading-digit revision for Samsung) that aren't available through standard tools. Solidigm Storage Tool says "No Firmware Update Available." Samsung Magician refuses to touch OEM drives. LVFS/fwupd has nothing. The firmware exists only inside Lenovo's Windows-only installer packages.
+The complication: Lenovo OEM drives use proprietary firmware tracks (L-prefix for Intel, leading-digit revision for Samsung) that aren't available through standard tools. Solidigm Storage Tool says "No Firmware Update Available." Samsung Magician refuses to touch OEM drives. LVFS/fwupd has nothing. The firmware exists only inside Lenovo's own packages, and all but one of those need Windows.
 
 ## The Drives
 
@@ -55,7 +72,7 @@ sudo ./irmfuu_7.1.25_64 show    # dry run — confirms drive detection
 sudo ./irmfuu_7.1.25_64          # flash
 ```
 
-The tool auto-detects the drive, validates the firmware, and flashes to NVMe firmware slot 1 with the old firmware preserved in slot 2 as fallback. The SM2260 controller supports activation without reset, so the firmware goes live immediately.
+The tool auto-detects the drive, validates the firmware, and flashes to NVMe firmware slot 1 with the old firmware preserved in slot 2 as fallback. The new version showed up immediately, but Lenovo's notes still require a shutdown and power-on before the drive works properly.
 
 .180 was flashed in-place over SSH (L08P -> L15P). Later, .178's NVMe was temporarily installed in .156 via NVMe-to-miniPCIe riser and flashed there too (L12P -> L15P) — the same riser setup was reused to boot .178's Windows for the SATA flash (see section 4).
 
@@ -70,14 +87,24 @@ SHA256 (Lenovo ENC): 5d6b8374cbeab6e676310303d28e7b228e9ee777e04ef18d320986fa5ed
 SHA256 (GitHub):     5d6b8374cbeab6e676310303d28e7b228e9ee777e04ef18d320986fa5ed5feff
 ```
 
-**Identical.** The "ENC" in the filename is a misnomer — or the "encryption" is internal to the firmware blob itself (Samsung's own signing), not an additional layer. The binary is directly flashable via standard NVMe commands:
+**Identical**, so the GitHub copy is Lenovo's file, not a decrypted version. It is not plaintext either: apart from a short readable header, the contents look random. The drive accepts the file as it is, so nothing has to be decrypted first.
+
+On Linux you can take it straight from Lenovo's package and check it before flashing:
+
+```bash
+innoextract fwnva70.exe
+cp 'code$GetExtractPath$/SAMSUNG/1L2QEXD7_Noformat_ENC.bin' 1L2QEXD7.bin
+sha256sum 1L2QEXD7.bin    # must match the hash above
+```
+
+Then flash it with standard NVMe commands:
 
 ```bash
 sudo nvme fw-download /dev/nvme0n1 --fw=1L2QEXD7.bin
 sudo nvme fw-commit /dev/nvme0n1 --slot=2 --action=3   # action=3: activate immediately without reset
 ```
 
-The PM981 supports 3 firmware slots and activation without reset (`frmw: 0x16`). Old firmware preserved in slot 1 as fallback.
+The PM981 supports 3 firmware slots and activation without reset (`frmw: 0x16`). On this drive the old firmware stayed in slot 1 as a fallback; check yours with `sudo nvme fw-log /dev/nvme0n1` before you flash, and give `--slot` a slot that is not the active one (`afi`). Shut down and power on again afterwards, as Lenovo's notes require.
 
 ### Samsung firmware version semantics
 
@@ -99,7 +126,7 @@ The SATA firmware tool (`fwwinsd.exe` from fwsa14w) is Windows-only, no WinPE su
 
 Solution: pull .178's Windows NVMe, install it in .156 via NVMe-to-miniPCIe riser, boot Windows, run the firmware tool against the local SATA drive. The tool detected the drive (identifying it as "Intel SSD Pro 5400s Series Opal Ready" — not Pro 2500 as previously assumed) and flashed LSFL43P -> LSFL44P.
 
-**Bonus:** Post-firmware-update, SMART showed reallocated sectors dropped from 252 to 191 and available reserved space increased from 94% to 96%. The new firmware's improved block management reclaimed sectors that the old firmware had prematurely retired.
+**Bonus:** Post-firmware-update, SMART showed reallocated sectors dropped from 252 to 191 and available reserved space increased from 94% to 96%. Why the count fell is not known, and it does not mean the damaged cells recovered.
 
 ### 5. SMART monitoring
 
