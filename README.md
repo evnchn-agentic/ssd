@@ -16,10 +16,11 @@ Find your exact model with `sudo nvme id-ctrl /dev/nvme0n1 | grep -E "^mn |^fr "
 |---|---|---|---|
 | INTEL SSDPEKKF256G8L, SSDPEKKF512G8L, SSDPEKKF010T8L | L15P | [isful03.zip](https://download.lenovo.com/pccbbs/mobiles/isful03.zip) ([notes](https://download.lenovo.com/pccbbs/mobiles/isful03.txt)) | Linux, [section 2](#2-intel-pro-7600p--linux-native-flashing-180-178) |
 | SAMSUNG MZVLB256HAHQ-000L7 | 1L2QEXD7 | [fwnva70.exe](https://download.lenovo.com/pccbbs/mobiles/fwnva70.exe) ([notes](https://download.lenovo.com/pccbbs/mobiles/fwnva70.txt)) | Windows, or Linux with `nvme-cli`, [section 3](#3-samsung-pm981--the-encrypted-firmware-172) |
-| INTEL SSDSC2KF240H6L | LSFL44P | [fwsa14w.zip](https://download.lenovo.com/pccbbs/mobiles/fwsa14w.zip) ([notes](https://download.lenovo.com/pccbbs/mobiles/fwsa14w.txt)) | Windows only, [section 4](#4-intel-pro-5400s--windows-required-creative-bootstrapping-156) |
+| INTEL SSDSC2KF240H6L | LSFL44P | [fwsa14w.zip](https://download.lenovo.com/pccbbs/mobiles/fwsa14w.zip) ([notes](https://download.lenovo.com/pccbbs/mobiles/fwsa14w.txt)) | Windows 10 (64-bit) only, [section 4](#4-intel-pro-5400s--windows-required-creative-bootstrapping-156) |
 
 - **Back up the drive first.** Lenovo warns that losing power during the update can damage it.
 - **Match the whole model number.** MZVLB256H**B**HQ-000L7 is a different drive with different firmware (5M2QEXH7).
+- **On Windows, run only `fwwinsd.exe`.** Lenovo warns that the other programs in the package could ruin the drive.
 - **Shut down and power on again afterwards**, even if the new version already shows. Lenovo's notes for all three packages say the drive will not work properly until you do.
 
 Lenovo supports the PM981 package on Windows only; the `nvme-cli` route is what worked on the one drive here. Versions and links checked against Lenovo's release notes on 31 December 2026. The flashing itself was done once, in March and April 2026, on the four drives below.
@@ -103,7 +104,7 @@ sudo nvme fw-download /dev/nvme0n1 --fw=1L2QEXD7.bin
 sudo nvme fw-commit /dev/nvme0n1 --slot=2 --action=3   # action=3: activate immediately without reset
 ```
 
-The PM981 supports 3 firmware slots and activation without reset (`frmw: 0x16`). On this drive the old firmware stayed in slot 1 as a fallback; check yours with `sudo nvme fw-log /dev/nvme0n1` before you flash. Shut down and power on again afterwards, as Lenovo's notes require.
+The PM981 supports 3 firmware slots and activation without reset (`frmw: 0x16`). On this drive the old firmware stayed in slot 1 as a fallback; check yours with `sudo nvme fw-log /dev/nvme0n1` before you flash, and give `--slot` a slot that is not the active one (`afi`). Shut down and power on again afterwards, as Lenovo's notes require.
 
 ### Samsung firmware version semantics
 
